@@ -35,3 +35,14 @@ The script is ready to use. Let me know if you want any changes or additional fe
 # Delay
 - Default delay between locations is now 1.0 second
 - You can still change it anytime in the UI
+
+# Hotkeys Summary
+
+| Hotkey                | Action                                        |
+| ----------------------| ----------------------------------------------|
+| F1 – F5               | Type Username                                 |
+| Ctrl + F1 – F5        | Type Password                                 |
+| Shift + F1 – F5       | Login Helper (Username + Tab + Password)      |
+| `                     | Capture mouse position                        |
+| F9                    | Start / Pause / Resume                        |
+| Esc or Ctrl+Shift+Q   | Emergency Stop                                |
