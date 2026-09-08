@@ -45,4 +45,3 @@ The script is ready to use. Let me know if you want any changes or additional fe
 | Ctrl + Shift + Alt + 1–5 | Full login                                 |
 | `                        | Capture mouse position                     |
 | F9                       | Start / Pause clickerEscEmergency stop     |
-| ------------------------ | -------------------------------------------|
