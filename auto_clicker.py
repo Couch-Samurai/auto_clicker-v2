@@ -155,12 +155,12 @@ class AutoClickerApp(ctk.CTk):
                       command=self.manage_credentials).pack(side="left", padx=8)
 
         # Status
-        status_f = ctk.CTkFrame(self, height=48)
+        status_f = ctk.CTkFrame(self, height=52)
         status_f.pack(fill="x", padx=15, pady=(4, 12))
         status_f.pack_propagate(False)
         self.status_label = ctk.CTkLabel(
             status_f,
-            text="Ready  |  ` = Capture   F9 = Start/Pause   F1-F5 = User   Ctrl+F1-F5 = Pass   Shift+F1-F5 = Login   Esc = Emergency",
+            text="Ready  |  Alt+1-5 = User   Shift+Alt+1-5 = Pass   Ctrl+Shift+Alt+1-5 = Login   ` = Capture   F9 = Start/Stop",
             font=ctk.CTkFont(size=12), anchor="w"
         )
         self.status_label.pack(fill="both", padx=12, pady=8)
@@ -315,23 +315,37 @@ class AutoClickerApp(ctk.CTk):
             self.status_label.configure(text="Credentials updated")
 
     def _type_text(self, text: str):
+        """Hotkey typing – short delay so target field can keep focus, then types."""
         if not text:
+            self.after(0, lambda: self.status_label.configure(text="No text saved in this slot"))
             return
-        try:
-            time.sleep(0.07)
-            kb.type(text)
-        except Exception as e:
-            self.status_label.configure(text=f"Type error: {e}")
+
+        def do_type():
+            try:
+                time.sleep(0.4)
+                pyautogui.write(text, interval=0.02)
+                self.after(0, lambda: self.status_label.configure(text="✓ Typed"))
+            except Exception as e:
+                self.after(0, lambda: self.status_label.configure(text=f"Type error: {e}"))
+
+        threading.Thread(target=do_type, daemon=True).start()
 
     def _type_login(self, username: str, password: str):
-        if username:
-            self._type_text(username)
-            time.sleep(0.06)
-            kb.press(Key.tab)
-            kb.release(Key.tab)
-            time.sleep(0.06)
-        if password:
-            self._type_text(password)
+        def do_login():
+            try:
+                time.sleep(0.4)
+                if username:
+                    pyautogui.write(username, interval=0.02)
+                    time.sleep(0.1)
+                    pyautogui.press("tab")
+                    time.sleep(0.1)
+                if password:
+                    pyautogui.write(password, interval=0.02)
+                self.after(0, lambda: self.status_label.configure(text="✓ Login typed"))
+            except Exception as e:
+                self.after(0, lambda: self.status_label.configure(text=f"Login error: {e}"))
+
+        threading.Thread(target=do_login, daemon=True).start()
 
     # ---------------- Locations ----------------
     def refresh_listbox(self):
@@ -475,33 +489,62 @@ class AutoClickerApp(ctk.CTk):
 
     # ---------------- Hotkeys ----------------
     def _start_hotkey_listener(self):
+        def is_ctrl():
+            return any(k in self.pressed_keys for k in (Key.ctrl, Key.ctrl_l, Key.ctrl_r))
+
+        def is_alt():
+            return any(k in self.pressed_keys for k in (Key.alt, Key.alt_l, Key.alt_r, Key.alt_gr))
+
+        def is_shift():
+            return any(k in self.pressed_keys for k in (Key.shift, Key.shift_l, Key.shift_r))
+
         def on_press(key):
             self.pressed_keys.add(key)
+
+            # ----- ` = Capture position -----
             try:
                 if getattr(key, "char", None) == HOTKEY_CAPTURE:
                     self.after(0, self.capture_position)
+                    return
             except Exception:
                 pass
+
+            # ----- F9 = Start / Pause -----
             if key == Key.f9:
                 self.after(0, self._hotkey_toggle)
+                return
+
+            # ----- Emergency stop -----
             if key == Key.esc or ({Key.ctrl, Key.shift, KeyCode.from_char("q")}.issubset(self.pressed_keys)):
                 self.after(0, self.emergency_stop)
+                return
 
-            f_map = {Key.f1: 0, Key.f2: 1, Key.f3: 2, Key.f4: 3, Key.f5: 4}
-            if key in f_map:
-                idx = f_map[key]
-                ctrl = any(k in self.pressed_keys for k in (Key.ctrl, Key.ctrl_l, Key.ctrl_r))
-                shift = any(k in self.pressed_keys for k in (Key.shift, Key.shift_l, Key.shift_r))
+            # ===== Alt + 1-5 / Shift+Alt + 1-5 =====
+            # Use virtual key codes so modifiers don't cancel detection
+            # VK_1=0x31 ... VK_5=0x35
+            vk = getattr(key, "vk", None)
+            digit_map = {0x31: 0, 0x32: 1, 0x33: 2, 0x34: 3, 0x35: 4}
+
+            if vk in digit_map:
+                idx = digit_map[vk]
+                ctrl = is_ctrl()
+                shift = is_shift()
+                alt = is_alt()
                 cred = self.credentials[idx]
-                if shift:
-                    self.after(0, lambda: self._type_login(cred.get("username", ""), cred.get("password", "")))
-                    self.after(0, lambda: self.status_label.configure(text=f"Login helper → Slot {idx+1}"))
-                elif ctrl:
-                    self.after(0, lambda: self._type_text(cred.get("password", "")))
+
+                if ctrl and shift and alt:
+                    # Ctrl + Shift + Alt + 1-5 → Full Login
+                    self.after(0, lambda: self.status_label.configure(text=f"Login → Slot {idx+1}"))
+                    self._type_login(cred.get("username", ""), cred.get("password", ""))
+                elif shift and alt and not ctrl:
+                    # Shift + Alt + 1-5 → Password
                     self.after(0, lambda: self.status_label.configure(text=f"Password → Slot {idx+1}"))
-                else:
-                    self.after(0, lambda: self._type_text(cred.get("username", "")))
+                    self._type_text(cred.get("password", ""))
+                elif alt and not shift and not ctrl:
+                    # Alt + 1-5 → Username
                     self.after(0, lambda: self.status_label.configure(text=f"Username → Slot {idx+1}"))
+                    self._type_text(cred.get("username", ""))
+                return
 
         def on_release(key):
             self.pressed_keys.discard(key)
@@ -509,6 +552,7 @@ class AutoClickerApp(ctk.CTk):
         self.listener = Listener(on_press=on_press, on_release=on_release)
         self.listener.daemon = True
         self.listener.start()
+        print("Hotkey listener started")
 
     def _hotkey_toggle(self):
         if not self.is_running:
@@ -646,7 +690,7 @@ class CredentialsDialog(ctk.CTkToplevel):
             cred = credentials[i] if i < len(credentials) else {"label": f"Slot {i+1}", "username": "", "password": ""}
             frame = ctk.CTkFrame(container)
             frame.pack(fill="x", pady=6, padx=4)
-            ctk.CTkLabel(frame, text=f"F{i+1}", font=ctk.CTkFont(size=14, weight="bold"), width=30).grid(row=0, column=0, rowspan=3, padx=8)
+            ctk.CTkLabel(frame, text=f"{i+1}", font=ctk.CTkFont(size=14, weight="bold"), width=30).grid(row=0, column=0, rowspan=3, padx=8)
             ctk.CTkLabel(frame, text="Label:").grid(row=0, column=1, sticky="w", padx=4)
             label_e = ctk.CTkEntry(frame, width=200)
             label_e.grid(row=0, column=2, padx=4, pady=2)
@@ -664,7 +708,8 @@ class CredentialsDialog(ctk.CTkToplevel):
         bf.pack(pady=10)
         ctk.CTkButton(bf, text="Save Credentials", width=140, command=self.save).pack(side="left", padx=8)
         ctk.CTkButton(bf, text="Cancel", width=100, fg_color="#7f8c8d", command=self.destroy).pack(side="left", padx=8)
-        ctk.CTkLabel(self, text="F1-F5 = Username   |   Ctrl+F1-F5 = Password   |   Shift+F1-F5 = Full Login",
+        ctk.CTkLabel(self,
+                     text="Alt+1-5 = Username   |   Shift+Alt+1-5 = Password   |   Ctrl+Shift+Alt+1-5 = Full Login",
                      font=ctk.CTkFont(size=11), text_color="#aaaaaa").pack(pady=(0, 8))
 
     def save(self):
